@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -27,3 +29,12 @@ jobs:
         with:
           name: VideoWallpaper-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Release mit APK erstellen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "build-${{ github.run_number }}"
+          app/build/outputs/apk/debug/app-debug.apk
+          --title "Build ${{ github.run_number }}"
+          --notes "Debug-APK"
