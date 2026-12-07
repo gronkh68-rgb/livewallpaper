@@ -33,8 +33,8 @@ jobs:
       - name: Release mit APK erstellen
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          gh release create "build-${{ github.run_number }}"
-          app/build/outputs/apk/debug/app-debug.apk
-          --title "Build ${{ github.run_number }}"
-          --notes "Debug-APK"
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk VideoWallpaper.apk
+          gh release create "build-${{ github.run_number }}" VideoWallpaper.apk \
+            --title "Build ${{ github.run_number }}" \
+            --notes "Video Wallpaper APK"
