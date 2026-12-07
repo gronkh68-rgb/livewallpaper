@@ -28,7 +28,8 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
 
-    private static final int REQ_PICK = 1;
+    private static final int REQ_PICK_VIDEO = 1;
+    private static final int REQ_PICK_GIF = 2;
     private static final int COLOR_BG = 0xFF080C12;
     private static final int COLOR_CYAN = 0xFF00CFFF;
     private static final int COLOR_GREEN = 0xFF39FF14;
@@ -67,10 +68,18 @@ public class MainActivity extends Activity {
         Button pickButton = makeButton("VIDEO WAEHLEN", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                pickVideo();
+                pickMedia("video/*", REQ_PICK_VIDEO);
             }
         });
         root.addView(pickButton, buttonParams());
+
+        Button gifButton = makeButton("GIF WAEHLEN", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pickMedia("image/gif", REQ_PICK_GIF);
+            }
+        });
+        root.addView(gifButton, buttonParams());
 
         applyButton = makeButton("ALS HINTERGRUND SETZEN", new View.OnClickListener() {
             @Override
@@ -96,27 +105,31 @@ public class MainActivity extends Activity {
     }
 
     private void refreshStatus() {
-        File file = new File(getFilesDir(), VideoWallpaperService.VIDEO_NAME);
+        boolean gif = VideoWallpaperService.TYPE_GIF.equals(
+                getSharedPreferences(VideoWallpaperService.PREFS, MODE_PRIVATE)
+                        .getString(VideoWallpaperService.KEY_TYPE, VideoWallpaperService.TYPE_VIDEO));
+        File file = new File(getFilesDir(),
+                gif ? VideoWallpaperService.GIF_NAME : VideoWallpaperService.VIDEO_NAME);
         if (file.exists()) {
-            status.setText(String.format(Locale.US, "> Video geladen: %.1f MB",
-                    file.length() / (1024.0 * 1024.0)));
+            status.setText(String.format(Locale.US, "> %s geladen: %.1f MB",
+                    gif ? "GIF" : "Video", file.length() / (1024.0 * 1024.0)));
             status.setTextColor(COLOR_GREEN);
             applyButton.setEnabled(true);
             applyButton.setAlpha(1f);
         } else {
-            status.setText("> Kein Video gewaehlt");
+            status.setText("> Kein Video/GIF gewaehlt");
             status.setTextColor(COLOR_ORANGE);
             applyButton.setEnabled(false);
             applyButton.setAlpha(0.4f);
         }
     }
 
-    private void pickVideo() {
+    private void pickMedia(String mime, int requestCode) {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("video/*");
+        intent.setType(mime);
         try {
-            startActivityForResult(intent, REQ_PICK);
+            startActivityForResult(intent, requestCode);
         } catch (ActivityNotFoundException e) {
             Toast.makeText(this, "Kein Dateiauswahl-Dialog gefunden", Toast.LENGTH_LONG).show();
         }
@@ -125,13 +138,20 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_PICK && resultCode == RESULT_OK && data != null && data.getData() != null) {
-            importVideo(data.getData());
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            return;
+        }
+        if (requestCode == REQ_PICK_VIDEO) {
+            importMedia(data.getData(), VideoWallpaperService.VIDEO_NAME,
+                    VideoWallpaperService.TYPE_VIDEO);
+        } else if (requestCode == REQ_PICK_GIF) {
+            importMedia(data.getData(), VideoWallpaperService.GIF_NAME,
+                    VideoWallpaperService.TYPE_GIF);
         }
     }
 
-    private void importVideo(final Uri uri) {
-        status.setText("> Kopiere Video ...");
+    private void importMedia(final Uri uri, final String fileName, final String type) {
+        status.setText("> Kopiere Datei ...");
         status.setTextColor(COLOR_CYAN);
         applyButton.setEnabled(false);
         applyButton.setAlpha(0.4f);
@@ -140,7 +160,7 @@ public class MainActivity extends Activity {
             @Override
             public void run() {
                 final File tmp = new File(getFilesDir(), "video.tmp");
-                final File dst = new File(getFilesDir(), VideoWallpaperService.VIDEO_NAME);
+                final File dst = new File(getFilesDir(), fileName);
                 boolean copied = false;
                 try (InputStream in = getContentResolver().openInputStream(uri);
                      OutputStream out = new FileOutputStream(tmp)) {
@@ -164,6 +184,7 @@ public class MainActivity extends Activity {
                             // Weckt laufende Wallpaper-Engines zum Neuladen.
                             getSharedPreferences(VideoWallpaperService.PREFS, MODE_PRIVATE)
                                     .edit()
+                                    .putString(VideoWallpaperService.KEY_TYPE, type)
                                     .putLong(VideoWallpaperService.KEY_STAMP, System.currentTimeMillis())
                                     .apply();
                         } else {

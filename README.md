@@ -29,3 +29,7 @@ Alternative: Ordner in Android Studio öffnen -> Build -> Build APK.
 - **Ton an:** Standard aus.
 - **Einpassen statt Füllen:** Video mit Seitenverhältnis und schwarzen Rändern (OpenGL). Bei Fehlern fällt die App auf Füllen zurück.
 - **Bei Energiesparmodus pausieren:** Standard an.
+
+## GIF (ab 1.2)
+
+Mit **GIF WAEHLEN** wird eine animierte GIF als Hintergrund genutzt (Android 9+). Füllen/Einpassen und Energiespar-Pause gelten auch dafür. Ton entfällt.

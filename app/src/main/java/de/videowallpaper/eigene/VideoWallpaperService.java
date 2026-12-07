@@ -5,6 +5,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.ImageDecoder;
+import android.graphics.drawable.AnimatedImageDrawable;
+import android.graphics.drawable.Drawable;
 import android.media.MediaPlayer;
 import android.os.Build;
 import android.os.Handler;
@@ -20,10 +25,14 @@ public class VideoWallpaperService extends WallpaperService {
 
     static final String PREFS = "videowallpaper";
     static final String KEY_STAMP = "stamp";
+    static final String KEY_TYPE = "type";
     static final String KEY_SOUND = "sound";
     static final String KEY_FIT = "fit";
     static final String KEY_SAVER = "saver";
+    static final String TYPE_VIDEO = "video";
+    static final String TYPE_GIF = "gif";
     static final String VIDEO_NAME = "video.mp4";
+    static final String GIF_NAME = "anim.gif";
 
     @Override
     public Engine onCreateEngine() {
@@ -35,7 +44,9 @@ public class VideoWallpaperService extends WallpaperService {
         private final Handler handler = new Handler(Looper.getMainLooper());
         private MediaPlayer player;
         private GlVideoRenderer renderer;
+        private Drawable image;
         private boolean prepared;
+        private boolean drawing;
         private SurfaceHolder surfaceHolder;
         private SharedPreferences prefs;
         private PowerManager powerManager;
@@ -55,17 +66,39 @@ public class VideoWallpaperService extends WallpaperService {
             }
         };
 
+        private final Drawable.Callback imageCallback = new Drawable.Callback() {
+            @Override
+            public void invalidateDrawable(Drawable who) {
+                drawImage();
+            }
+
+            @Override
+            public void scheduleDrawable(Drawable who, Runnable what, long when) {
+                handler.postAtTime(what, who, when);
+            }
+
+            @Override
+            public void unscheduleDrawable(Drawable who, Runnable what) {
+                handler.removeCallbacks(what, who);
+            }
+        };
+
         // Starke Referenz noetig: SharedPreferences haelt Listener nur schwach.
         private final SharedPreferences.OnSharedPreferenceChangeListener prefsListener =
                 (sharedPreferences, key) -> {
                     if (KEY_STAMP.equals(key)) {
-                        handler.removeCallbacks(rebuild);
-                        rebuild.run();
-                    } else if (KEY_FIT.equals(key)) {
                         // Kurze Pause, damit die Surface vom alten Modus sauber freigegeben ist.
                         releasePlayer();
                         handler.removeCallbacks(rebuild);
                         handler.postDelayed(rebuild, 300);
+                    } else if (KEY_FIT.equals(key)) {
+                        if (image != null) {
+                            drawImage();
+                        } else {
+                            releasePlayer();
+                            handler.removeCallbacks(rebuild);
+                            handler.postDelayed(rebuild, 300);
+                        }
                     } else if (KEY_SOUND.equals(key)) {
                         applyVolume();
                     } else if (KEY_SAVER.equals(key)) {
@@ -92,6 +125,12 @@ public class VideoWallpaperService extends WallpaperService {
             super.onSurfaceCreated(holder);
             surfaceHolder = holder;
             ensurePlayer();
+        }
+
+        @Override
+        public void onSurfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+            super.onSurfaceChanged(holder, format, width, height);
+            drawImage();
         }
 
         @Override
@@ -126,9 +165,35 @@ public class VideoWallpaperService extends WallpaperService {
         }
 
         private void ensurePlayer() {
-            if (player != null || surfaceHolder == null) {
+            if (player != null || image != null || surfaceHolder == null) {
                 return;
             }
+            if (TYPE_GIF.equals(prefs.getString(KEY_TYPE, TYPE_VIDEO))) {
+                ensureImage();
+            } else {
+                ensureVideo();
+            }
+        }
+
+        private void ensureImage() {
+            File file = new File(getFilesDir(), GIF_NAME);
+            if (!file.exists()) {
+                return;
+            }
+            try {
+                Drawable d = ImageDecoder.decodeDrawable(ImageDecoder.createSource(file));
+                if (d instanceof AnimatedImageDrawable) {
+                    ((AnimatedImageDrawable) d).setRepeatCount(AnimatedImageDrawable.REPEAT_INFINITE);
+                }
+                d.setCallback(imageCallback);
+                image = d;
+                updatePlayback();
+            } catch (IOException | RuntimeException e) {
+                image = null;
+            }
+        }
+
+        private void ensureVideo() {
             File file = new File(getFilesDir(), VIDEO_NAME);
             if (!file.exists()) {
                 return;
@@ -181,6 +246,50 @@ public class VideoWallpaperService extends WallpaperService {
             }
         }
 
+        private void drawImage() {
+            if (image == null || surfaceHolder == null || drawing) {
+                return;
+            }
+            drawing = true;
+            Canvas canvas = null;
+            try {
+                canvas = surfaceHolder.lockCanvas();
+                if (canvas == null) {
+                    return;
+                }
+                int cw = canvas.getWidth();
+                int ch = canvas.getHeight();
+                canvas.drawColor(Color.BLACK);
+                int iw = image.getIntrinsicWidth();
+                int ih = image.getIntrinsicHeight();
+                if (iw > 0 && ih > 0 && cw > 0 && ch > 0) {
+                    boolean fit = prefs.getBoolean(KEY_FIT, false);
+                    float sx = (float) cw / iw;
+                    float sy = (float) ch / ih;
+                    float scale = fit ? Math.min(sx, sy) : Math.max(sx, sy);
+                    int w = Math.round(iw * scale);
+                    int h = Math.round(ih * scale);
+                    int l = (cw - w) / 2;
+                    int t = (ch - h) / 2;
+                    image.setBounds(l, t, l + w, t + h);
+                } else {
+                    image.setBounds(0, 0, cw, ch);
+                }
+                image.draw(canvas);
+            } catch (RuntimeException ignored) {
+                // Frame verwerfen
+            } finally {
+                if (canvas != null) {
+                    try {
+                        surfaceHolder.unlockCanvasAndPost(canvas);
+                    } catch (RuntimeException ignored) {
+                        // Surface weg
+                    }
+                }
+                drawing = false;
+            }
+        }
+
         private void applyVolume() {
             if (player == null) {
                 return;
@@ -193,17 +302,36 @@ public class VideoWallpaperService extends WallpaperService {
             }
         }
 
+        private boolean wantPlay() {
+            boolean saverActive = prefs.getBoolean(KEY_SAVER, true)
+                    && powerManager != null && powerManager.isPowerSaveMode();
+            return isVisible() && !saverActive;
+        }
+
         private void updatePlayback() {
+            if (image != null) {
+                boolean play = wantPlay();
+                if (image instanceof AnimatedImageDrawable) {
+                    AnimatedImageDrawable anim = (AnimatedImageDrawable) image;
+                    if (play && !anim.isRunning()) {
+                        anim.start();
+                    } else if (!play && anim.isRunning()) {
+                        anim.stop();
+                    }
+                }
+                if (play) {
+                    drawImage();
+                }
+                return;
+            }
             if (player == null || !prepared) {
                 return;
             }
-            boolean saverActive = prefs.getBoolean(KEY_SAVER, true)
-                    && powerManager != null && powerManager.isPowerSaveMode();
-            boolean wantPlay = isVisible() && !saverActive;
+            boolean play = wantPlay();
             try {
-                if (wantPlay && !player.isPlaying()) {
+                if (play && !player.isPlaying()) {
                     player.start();
-                } else if (!wantPlay && player.isPlaying()) {
+                } else if (!play && player.isPlaying()) {
                     player.pause();
                 }
             } catch (IllegalStateException ignored) {
@@ -222,6 +350,13 @@ public class VideoWallpaperService extends WallpaperService {
             }
             prepared = false;
             releaseRenderer();
+            if (image != null) {
+                if (image instanceof AnimatedImageDrawable) {
+                    ((AnimatedImageDrawable) image).stop();
+                }
+                image.setCallback(null);
+                image = null;
+            }
         }
 
         private void releaseRenderer() {
