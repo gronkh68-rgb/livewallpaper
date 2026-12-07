@@ -23,7 +23,7 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build debug APK
-        run: gradle assembleDebug
+        run: gradle assembleDebug -PbuildNumber=${{ github.run_number }}
 
       - uses: actions/upload-artifact@v4
         with:

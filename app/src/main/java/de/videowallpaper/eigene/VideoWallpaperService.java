@@ -27,6 +27,7 @@ public class VideoWallpaperService extends WallpaperService {
     static final String KEY_STAMP = "stamp";
     static final String KEY_TYPE = "type";
     static final String KEY_SOUND = "sound";
+    static final String KEY_VOLUME = "volume";
     static final String KEY_FIT = "fit";
     static final String KEY_SAVER = "saver";
     static final String TYPE_VIDEO = "video";
@@ -99,7 +100,7 @@ public class VideoWallpaperService extends WallpaperService {
                             handler.removeCallbacks(rebuild);
                             handler.postDelayed(rebuild, 300);
                         }
-                    } else if (KEY_SOUND.equals(key)) {
+                    } else if (KEY_SOUND.equals(key) || KEY_VOLUME.equals(key)) {
                         applyVolume();
                     } else if (KEY_SAVER.equals(key)) {
                         updatePlayback();
@@ -294,7 +295,9 @@ public class VideoWallpaperService extends WallpaperService {
             if (player == null) {
                 return;
             }
-            float v = prefs.getBoolean(KEY_SOUND, false) ? 1f : 0f;
+            float level = Math.max(0, Math.min(100, prefs.getInt(KEY_VOLUME, 100))) / 100f;
+            // Quadratische Kennlinie: wirkt gleichmaessiger als linear
+            float v = prefs.getBoolean(KEY_SOUND, false) ? level * level : 0f;
             try {
                 player.setVolume(v, v);
             } catch (IllegalStateException ignored) {

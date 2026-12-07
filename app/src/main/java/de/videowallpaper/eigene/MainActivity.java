@@ -1,11 +1,14 @@
 package de.videowallpaper.eigene;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.WallpaperManager;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.DialogInterface;
+import android.content.pm.PackageManager;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
@@ -15,21 +18,31 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.CompoundButton;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
 
     private static final int REQ_PICK_VIDEO = 1;
     private static final int REQ_PICK_GIF = 2;
+    private static final String UPDATE_URL =
+            "https://api.github.com/repos/gronkh68-rgb/livewallpaper/releases/latest";
     private static final int COLOR_BG = 0xFF080C12;
     private static final int COLOR_CYAN = 0xFF00CFFF;
     private static final int COLOR_GREEN = 0xFF39FF14;
@@ -90,10 +103,21 @@ public class MainActivity extends Activity {
         root.addView(applyButton, buttonParams());
 
         root.addView(makeSwitch("Ton an", VideoWallpaperService.KEY_SOUND, false), switchParams());
+        root.addView(makeVolume(), switchParams());
         root.addView(makeSwitch("Einpassen statt Fuellen (schwarze Raender)",
                 VideoWallpaperService.KEY_FIT, false), switchParams());
         root.addView(makeSwitch("Bei Energiesparmodus pausieren",
                 VideoWallpaperService.KEY_SAVER, true), switchParams());
+
+        Button updateButton = makeButton("NACH UPDATE SUCHEN", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                checkUpdate();
+            }
+        });
+        LinearLayout.LayoutParams updateParams = buttonParams();
+        updateParams.topMargin = dp(28);
+        root.addView(updateButton, updateParams);
 
         setContentView(root);
     }
@@ -224,6 +248,135 @@ public class MainActivity extends Activity {
         b.setBackgroundColor(COLOR_CYAN);
         b.setOnClickListener(listener);
         return b;
+    }
+
+    private View makeVolume() {
+        final SharedPreferences prefs =
+                getSharedPreferences(VideoWallpaperService.PREFS, MODE_PRIVATE);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+
+        final TextView label = new TextView(this);
+        label.setTextColor(0xFFCCE8F0);
+        label.setTypeface(Typeface.MONOSPACE);
+        int current = prefs.getInt(VideoWallpaperService.KEY_VOLUME, 100);
+        label.setText("Lautstaerke: " + current + "%");
+
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(100);
+        bar.setProgress(current);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                label.setText("Lautstaerke: " + progress + "%");
+                if (fromUser) {
+                    prefs.edit().putInt(VideoWallpaperService.KEY_VOLUME, progress).apply();
+                }
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+            }
+        });
+
+        box.addView(label);
+        box.addView(bar);
+        return box;
+    }
+
+    private void checkUpdate() {
+        status.setText("> Suche Update ...");
+        status.setTextColor(COLOR_CYAN);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                int latest = -1;
+                String url = null;
+                String error = null;
+                HttpURLConnection conn = null;
+                try {
+                    conn = (HttpURLConnection) new URL(UPDATE_URL).openConnection();
+                    conn.setConnectTimeout(8000);
+                    conn.setReadTimeout(8000);
+                    conn.setRequestProperty("Accept", "application/vnd.github+json");
+                    int code = conn.getResponseCode();
+                    if (code == 404) {
+                        error = "Nicht erreichbar (Repo muss oeffentlich sein)";
+                    } else if (code != 200) {
+                        error = "Server-Fehler " + code;
+                    } else {
+                        ByteArrayOutputStream body = new ByteArrayOutputStream();
+                        try (InputStream in = conn.getInputStream()) {
+                            byte[] buf = new byte[8192];
+                            int n;
+                            while ((n = in.read(buf)) > 0) {
+                                body.write(buf, 0, n);
+                            }
+                        }
+                        JSONObject json = new JSONObject(body.toString("UTF-8"));
+                        latest = Integer.parseInt(json.getString("tag_name").replace("build-", ""));
+                        JSONArray assets = json.getJSONArray("assets");
+                        url = assets.length() > 0
+                                ? assets.getJSONObject(0).getString("browser_download_url")
+                                : json.getString("html_url");
+                    }
+                } catch (IOException | JSONException | NumberFormatException e) {
+                    error = "Keine Verbindung oder ungueltige Antwort";
+                } finally {
+                    if (conn != null) {
+                        conn.disconnect();
+                    }
+                }
+                final int latestFinal = latest;
+                final String urlFinal = url;
+                final String errorFinal = error;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        onUpdateResult(latestFinal, urlFinal, errorFinal);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void onUpdateResult(int latest, final String url, String error) {
+        refreshStatus();
+        if (error != null) {
+            Toast.makeText(this, error, Toast.LENGTH_LONG).show();
+            return;
+        }
+        long current;
+        try {
+            current = getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode();
+        } catch (PackageManager.NameNotFoundException e) {
+            current = 0;
+        }
+        if (latest > current) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Update verfuegbar")
+                    .setMessage("Neue Version (Build " + latest + "), installiert: Build " + current
+                            + ".\nDie APK wird im Browser geladen und danach installiert.")
+                    .setPositiveButton("Laden", new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface dialog, int which) {
+                            try {
+                                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                            } catch (ActivityNotFoundException e) {
+                                Toast.makeText(MainActivity.this, "Kein Browser gefunden",
+                                        Toast.LENGTH_LONG).show();
+                            }
+                        }
+                    })
+                    .setNegativeButton("Spaeter", null)
+                    .show();
+        } else {
+            Toast.makeText(this, "Bereits aktuell (Build " + current + ")", Toast.LENGTH_LONG).show();
+        }
     }
 
     private Switch makeSwitch(String text, final String key, boolean defaultValue) {

@@ -30,6 +30,12 @@ Alternative: Ordner in Android Studio öffnen -> Build -> Build APK.
 - **Einpassen statt Füllen:** Video mit Seitenverhältnis und schwarzen Rändern (OpenGL). Bei Fehlern fällt die App auf Füllen zurück.
 - **Bei Energiesparmodus pausieren:** Standard an.
 
+## Lautstärke und Update (ab 1.3)
+
+- Lautstärke-Regler für den Videoton (wirkt nur bei aktivem Schalter „Ton an“).
+- **NACH UPDATE SUCHEN** fragt die neueste GitHub-Release ab (Repo muss öffentlich sein) und öffnet den APK-Download im Browser. Die Versionsnummer (versionCode) ist die Build-Nummer des Workflows.
+- Neue Berechtigung: INTERNET (nur für die Update-Suche).
+
 ## GIF (ab 1.2)
 
 Mit **GIF WAEHLEN** wird eine animierte GIF als Hintergrund genutzt (Android 9+). Füllen/Einpassen und Energiespar-Pause gelten auch dafür. Ton entfällt.
