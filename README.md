@@ -1,0 +1,25 @@
+# Video Wallpaper
+
+Eigene Android-App: mp4 als Live-Hintergrund. Keine Werbung, keine Käufe, keine Berechtigungen, keine Dependencies.
+
+## APK bauen (ohne PC-Setup, per GitHub)
+
+1. Auf github.com ein neues **privates** Repository anlegen.
+2. Den Inhalt dieses Ordners hochladen (Web-Oberfläche: "Add file" -> "Upload files"; der Ordner `.github` muss mit hoch).
+3. Tab **Actions** -> "Build APK" läuft automatisch (oder "Run workflow").
+4. Nach ca. 2-3 Minuten im fertigen Lauf unter **Artifacts** `VideoWallpaper-APK` herunterladen (ZIP, darin `app-debug.apk`).
+5. APK entpacken, installieren ("Aus unbekannten Quellen" für den Browser/Dateimanager erlauben).
+
+Alternative: Ordner in Android Studio öffnen -> Build -> Build APK.
+
+## Benutzung
+
+1. App öffnen -> **VIDEO WAEHLEN** -> mp4 auswählen (wird in den App-Speicher kopiert).
+2. **ALS HINTERGRUND SETZEN** -> im System-Dialog bestätigen (Homescreen / Sperrbildschirm / beides).
+3. Neues Video: erneut wählen, der Hintergrund lädt automatisch neu.
+
+## Verhalten
+
+- Loop, ohne Ton, Zuschnitt auf Bildschirmfüllung (Center-Crop).
+- Pausiert, wenn der Hintergrund nicht sichtbar ist (spart Akku).
+- Bei RedMagic: Akku-Einstellungen der App auf "Keine Einschränkung" stellen.

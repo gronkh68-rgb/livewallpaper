@@ -1,0 +1,210 @@
+package de.videowallpaper.eigene;
+
+import android.app.Activity;
+import android.app.WallpaperManager;
+import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
+import android.content.Intent;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Bundle;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.Locale;
+
+public class MainActivity extends Activity {
+
+    private static final int REQ_PICK = 1;
+    private static final int COLOR_BG = 0xFF080C12;
+    private static final int COLOR_CYAN = 0xFF00CFFF;
+    private static final int COLOR_GREEN = 0xFF39FF14;
+    private static final int COLOR_ORANGE = 0xFFFF9800;
+
+    private TextView status;
+    private Button applyButton;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER_VERTICAL);
+        root.setBackgroundColor(COLOR_BG);
+        int pad = dp(24);
+        root.setPadding(pad, pad, pad, pad);
+
+        TextView title = new TextView(this);
+        title.setText("VIDEO WALLPAPER");
+        title.setTextColor(COLOR_CYAN);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        title.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        root.addView(title);
+
+        status = new TextView(this);
+        status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        status.setTypeface(Typeface.MONOSPACE);
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        statusParams.topMargin = dp(16);
+        statusParams.bottomMargin = dp(16);
+        root.addView(status, statusParams);
+
+        Button pickButton = makeButton("VIDEO WAEHLEN", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pickVideo();
+            }
+        });
+        root.addView(pickButton, buttonParams());
+
+        applyButton = makeButton("ALS HINTERGRUND SETZEN", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                applyWallpaper();
+            }
+        });
+        root.addView(applyButton, buttonParams());
+
+        setContentView(root);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshStatus();
+    }
+
+    private void refreshStatus() {
+        File file = new File(getFilesDir(), VideoWallpaperService.VIDEO_NAME);
+        if (file.exists()) {
+            status.setText(String.format(Locale.US, "> Video geladen: %.1f MB",
+                    file.length() / (1024.0 * 1024.0)));
+            status.setTextColor(COLOR_GREEN);
+            applyButton.setEnabled(true);
+            applyButton.setAlpha(1f);
+        } else {
+            status.setText("> Kein Video gewaehlt");
+            status.setTextColor(COLOR_ORANGE);
+            applyButton.setEnabled(false);
+            applyButton.setAlpha(0.4f);
+        }
+    }
+
+    private void pickVideo() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("video/*");
+        try {
+            startActivityForResult(intent, REQ_PICK);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "Kein Dateiauswahl-Dialog gefunden", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            importVideo(data.getData());
+        }
+    }
+
+    private void importVideo(final Uri uri) {
+        status.setText("> Kopiere Video ...");
+        status.setTextColor(COLOR_CYAN);
+        applyButton.setEnabled(false);
+        applyButton.setAlpha(0.4f);
+
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final File tmp = new File(getFilesDir(), "video.tmp");
+                final File dst = new File(getFilesDir(), VideoWallpaperService.VIDEO_NAME);
+                boolean copied = false;
+                try (InputStream in = getContentResolver().openInputStream(uri);
+                     OutputStream out = new FileOutputStream(tmp)) {
+                    if (in == null) {
+                        throw new IOException("Kein Eingabestrom");
+                    }
+                    byte[] buf = new byte[64 * 1024];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                    }
+                    copied = true;
+                } catch (IOException | RuntimeException e) {
+                    copied = false;
+                }
+                final boolean ok = copied && tmp.renameTo(dst);
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (ok) {
+                            // Weckt laufende Wallpaper-Engines zum Neuladen.
+                            getSharedPreferences(VideoWallpaperService.PREFS, MODE_PRIVATE)
+                                    .edit()
+                                    .putLong(VideoWallpaperService.KEY_STAMP, System.currentTimeMillis())
+                                    .apply();
+                        } else {
+                            tmp.delete();
+                            Toast.makeText(MainActivity.this, "Kopieren fehlgeschlagen",
+                                    Toast.LENGTH_LONG).show();
+                        }
+                        refreshStatus();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void applyWallpaper() {
+        Intent intent = new Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER);
+        intent.putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
+                new ComponentName(this, VideoWallpaperService.class));
+        try {
+            startActivity(intent);
+        } catch (ActivityNotFoundException e) {
+            try {
+                startActivity(new Intent(WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER));
+            } catch (ActivityNotFoundException e2) {
+                Toast.makeText(this, "Live-Hintergrund-Auswahl nicht gefunden",
+                        Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    private Button makeButton(String text, View.OnClickListener listener) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextColor(COLOR_BG);
+        b.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        b.setBackgroundColor(COLOR_CYAN);
+        b.setOnClickListener(listener);
+        return b;
+    }
+
+    private LinearLayout.LayoutParams buttonParams() {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(56));
+        p.topMargin = dp(12);
+        return p;
+    }
+
+    private int dp(int value) {
+        return Math.round(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics()));
+    }
+}
