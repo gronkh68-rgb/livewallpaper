@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ImageDecoder;
@@ -46,6 +47,9 @@ public class VideoWallpaperService extends WallpaperService {
         private MediaPlayer player;
         private GlVideoRenderer renderer;
         private Drawable image;
+        private GlImageRenderer glImage;
+        private Bitmap bitmap;
+        private Canvas bitmapCanvas;
         private boolean prepared;
         private boolean drawing;
         private SurfaceHolder surfaceHolder;
@@ -186,10 +190,28 @@ public class VideoWallpaperService extends WallpaperService {
                 if (d instanceof AnimatedImageDrawable) {
                     ((AnimatedImageDrawable) d).setRepeatCount(AnimatedImageDrawable.REPEAT_INFINITE);
                 }
+                // Bevorzugt ueber OpenGL zeichnen: gibt die Surface beim Freigeben wieder frei,
+                // sodass danach ein Video darauf laufen kann (lockCanvas() blockiert sie dauerhaft).
+                int iw = d.getIntrinsicWidth();
+                int ih = d.getIntrinsicHeight();
+                if (iw > 0 && ih > 0) {
+                    try {
+                        float scale = Math.min(1f, 1280f / Math.max(iw, ih));
+                        int bw = Math.max(1, Math.round(iw * scale));
+                        int bh = Math.max(1, Math.round(ih * scale));
+                        glImage = new GlImageRenderer(surfaceHolder.getSurface());
+                        bitmap = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+                        bitmapCanvas = new Canvas(bitmap);
+                        d.setBounds(0, 0, bw, bh);
+                    } catch (RuntimeException e) {
+                        releaseImageRenderer(); // Fallback: Canvas
+                    }
+                }
                 d.setCallback(imageCallback);
                 image = d;
                 updatePlayback();
             } catch (IOException | RuntimeException e) {
+                releaseImageRenderer();
                 image = null;
             }
         }
@@ -252,6 +274,24 @@ public class VideoWallpaperService extends WallpaperService {
                 return;
             }
             drawing = true;
+            try {
+                boolean fit = prefs.getBoolean(KEY_FIT, false);
+                if (glImage != null && bitmap != null) {
+                    bitmap.eraseColor(Color.BLACK);
+                    image.draw(bitmapCanvas);
+                    glImage.draw(bitmap, fit);
+                } else {
+                    drawImageCanvas(fit);
+                }
+            } catch (RuntimeException ignored) {
+                // Frame verwerfen
+            } finally {
+                drawing = false;
+            }
+        }
+
+        // Fallback ohne OpenGL. Achtung: belegt die Surface dauerhaft.
+        private void drawImageCanvas(boolean fit) {
             Canvas canvas = null;
             try {
                 canvas = surfaceHolder.lockCanvas();
@@ -264,7 +304,6 @@ public class VideoWallpaperService extends WallpaperService {
                 int iw = image.getIntrinsicWidth();
                 int ih = image.getIntrinsicHeight();
                 if (iw > 0 && ih > 0 && cw > 0 && ch > 0) {
-                    boolean fit = prefs.getBoolean(KEY_FIT, false);
                     float sx = (float) cw / iw;
                     float sy = (float) ch / ih;
                     float scale = fit ? Math.min(sx, sy) : Math.max(sx, sy);
@@ -287,7 +326,6 @@ public class VideoWallpaperService extends WallpaperService {
                         // Surface weg
                     }
                 }
-                drawing = false;
             }
         }
 
@@ -359,6 +397,19 @@ public class VideoWallpaperService extends WallpaperService {
                 }
                 image.setCallback(null);
                 image = null;
+            }
+            releaseImageRenderer();
+        }
+
+        private void releaseImageRenderer() {
+            if (glImage != null) {
+                glImage.release();
+                glImage = null;
+            }
+            bitmapCanvas = null;
+            if (bitmap != null) {
+                bitmap.recycle();
+                bitmap = null;
             }
         }
 
