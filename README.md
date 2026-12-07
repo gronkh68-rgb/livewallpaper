@@ -23,3 +23,9 @@ Alternative: Ordner in Android Studio öffnen -> Build -> Build APK.
 - Loop, ohne Ton, Zuschnitt auf Bildschirmfüllung (Center-Crop).
 - Pausiert, wenn der Hintergrund nicht sichtbar ist (spart Akku).
 - Bei RedMagic: Akku-Einstellungen der App auf "Keine Einschränkung" stellen.
+
+## Einstellungen (ab 1.1)
+
+- **Ton an:** Standard aus.
+- **Einpassen statt Füllen:** Video mit Seitenverhältnis und schwarzen Rändern (OpenGL). Bei Fehlern fällt die App auf Füllen zurück.
+- **Bei Energiesparmodus pausieren:** Standard an.

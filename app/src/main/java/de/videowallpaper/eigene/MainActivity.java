@@ -5,6 +5,7 @@ import android.app.WallpaperManager;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
@@ -12,7 +13,9 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.CompoundButton;
 import android.widget.LinearLayout;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -76,6 +79,12 @@ public class MainActivity extends Activity {
             }
         });
         root.addView(applyButton, buttonParams());
+
+        root.addView(makeSwitch("Ton an", VideoWallpaperService.KEY_SOUND, false), switchParams());
+        root.addView(makeSwitch("Einpassen statt Fuellen (schwarze Raender)",
+                VideoWallpaperService.KEY_FIT, false), switchParams());
+        root.addView(makeSwitch("Bei Energiesparmodus pausieren",
+                VideoWallpaperService.KEY_SAVER, true), switchParams());
 
         setContentView(root);
     }
@@ -194,6 +203,30 @@ public class MainActivity extends Activity {
         b.setBackgroundColor(COLOR_CYAN);
         b.setOnClickListener(listener);
         return b;
+    }
+
+    private Switch makeSwitch(String text, final String key, boolean defaultValue) {
+        final SharedPreferences prefs =
+                getSharedPreferences(VideoWallpaperService.PREFS, MODE_PRIVATE);
+        Switch sw = new Switch(this);
+        sw.setText(text);
+        sw.setTextColor(0xFFCCE8F0);
+        sw.setTypeface(Typeface.MONOSPACE);
+        sw.setChecked(prefs.getBoolean(key, defaultValue));
+        sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                prefs.edit().putBoolean(key, isChecked).apply();
+            }
+        });
+        return sw;
+    }
+
+    private LinearLayout.LayoutParams switchParams() {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        p.topMargin = dp(20);
+        return p;
     }
 
     private LinearLayout.LayoutParams buttonParams() {
